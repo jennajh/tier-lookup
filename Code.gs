@@ -7,6 +7,7 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d.action === 'lookup') out = lookup(d.brand);
+    else if (d.action === 'list') out = { rows: rows_().rows.map(r => ({ brand: r.brand, tier: r.tier })) };
     else if (d.action === 'save') out = { message: save(d.brand, d.tier, d.pin) };
     else out = { error: 'Unknown action.' };
   } catch (err) {

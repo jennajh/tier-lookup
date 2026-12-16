@@ -259,12 +259,18 @@ if (!Speech) {
 } else {
   const rec = new Speech();
   rec.lang = 'en-US';
+  let listening = false;
   rec.onresult = e => { const text = e.results[0][0].transcript; $('q').value = text; run(text); };
-  rec.onerror = () => { $('out').textContent = 'Did not catch that. Check mic permission, or type it.'; };
-  rec.onend = () => { $('mic').textContent = '🎤 Tap and talk'; };
+  rec.onerror = e => { if (e.error !== 'aborted') $('out').textContent = 'Did not catch that. Check mic permission, or type it.'; };
+  rec.onend = () => { listening = false; $('mic').textContent = '🎤 Tap and talk'; };
   $('mic').onclick = () => {
     if (window.speechSynthesis) speechSynthesis.cancel();
-    try { rec.start(); $('mic').textContent = 'Listening...'; } catch (e) {}
+    if (listening) {
+      rec.abort();
+      $('out').textContent = 'Stopped listening.';
+      return;
+    }
+    try { rec.start(); listening = true; $('mic').textContent = '⏹ Stop listening'; } catch (e) {}
   };
 }
 </script>

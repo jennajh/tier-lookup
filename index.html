@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tier Lookup</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0 auto; padding: 20px; max-width: 480px; }
+  input, button { font-size: 20px; padding: 12px; width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+  #mic { font-size: 26px; padding: 26px; }
+  #out { text-align: center; min-height: 80px; font-size: 24px; }
+  .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .on { background: #1d4ed8; color: #fff; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+  <button id="mic">🎤 Tap and talk</button>
+  <form id="find">
+    <input id="q" placeholder="Or type a brand" autocomplete="off">
+    <button>Look up</button>
+  </form>
+  <div id="out" aria-live="polite">Say "Nike" or "move Nike to Better".</div>
+  <div id="change" hidden>
+    <p id="ask"></p>
+    <div class="tiers" id="tiers"></div>
+    <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+    <button id="save">Save</button>
+  </div>
+<script>
+const API = 'PASTE_YOUR_WEB_APP_URL_HERE';
+const TIERS = ['Good', 'Better', 'Best', 'Specialty'];
+const $ = id => document.getElementById(id);
+let brand = '', tier = '';
+
+try { $('pin').value = localStorage.getItem('pin') || ''; } catch (e) {}
+
+function parse(text) {
+  const t = text.trim().replace(/[.?!]+$/, '');
+  if (/^(yes|save|confirm)$/i.test(t)) return { type: 'yes' };
+  if (/^(no|cancel)$/i.test(t)) return { type: 'no' };
+  const m = t.match(/^(?:move|change|set|put|add|make)\s+(.+?)\s+(?:(?:to|as|in|into)\s+)?(good|better|best|specialty)$/i);
+  if (m) return { type: 'change', brand: m[1], tier: TIERS.find(x => x.toLowerCase() === m[2].toLowerCase()) };
+  return { type: 'lookup', brand: t };
+}
+
+function say(text) {
+  $('out').textContent = text;
+  if (window.speechSynthesis) {
+    speechSynthesis.cancel();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+}
+
+async function call(body) {
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify(body) });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+function choose(t) {
+  tier = t;
+  [...$('tiers').children].forEach(b => b.classList.toggle('on', b.textContent === t));
+}
+
+function offer(name, current, wanted) {
+  brand = name;
+  $('change').hidden = false;
+  $('ask').textContent = current ? 'Change ' + name + ' (now ' + current + ')' : 'Add ' + name + ' as a new brand';
+  choose(wanted || current || '');
+}
+
+async function run(text) {
+  const c = parse(text);
+  if (c.type === 'yes') return save();
+  if (c.type === 'no') { $('change').hidden = true; return say('Cancelled.'); }
+  if (!c.brand) return;
+  $('change').hidden = true;
+  $('out').textContent = 'Looking...';
+  try {
+    const r = await call({ action: 'lookup', brand: c.brand });
+    if (r.found.length > 1) return say('More than one row matches. Fix it in the sheet.');
+    const hit = r.found[0];
+    offer(hit ? hit.brand : c.brand, hit && hit.tier, c.tier);
+    if (c.type === 'change') {
+      say((hit ? 'Move ' + hit.brand : 'Not listed. Add ' + c.brand) + ' to ' + c.tier + '? Say yes or tap Save.');
+    } else if (hit) {
+      say(hit.brand + ': ' + hit.tier + '.');
+    } else {
+      say('Not listed: ' + c.brand + '.' + (r.close.length ? ' Close: ' + r.close.map(x => x.brand).join(', ') : ''));
+    }
+  } catch (e) {
+    say('Could not reach the sheet.');
+  }
+}
+
+async function save() {
+  if ($('change').hidden || !tier) return say('Pick a brand and a tier first.');
+  const pin = $('pin').value;
+  if (!pin) return say('Type the PIN, then tap Save.');
+  $('out').textContent = 'Saving...';
+  try {
+    const r = await call({ action: 'save', brand, tier, pin });
+    say(r.message);
+    if (r.message.includes(' is now ')) {
+      $('change').hidden = true;
+      try { localStorage.setItem('pin', pin); } catch (e) {}
+    }
+  } catch (e) {
+    say('That did not save.');
+  }
+}
+
+TIERS.forEach(t => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = t;
+  b.onclick = () => choose(t);
+  $('tiers').appendChild(b);
+});
+$('save').onclick = save;
+$('find').onsubmit = e => { e.preventDefault(); run($('q').value); };
+
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Speech) {
+  $('mic').hidden = true;
+} else {
+  const rec = new Speech();
+  rec.lang = 'en-US';
+  rec.onresult = e => { const text = e.results[0][0].transcript; $('q').value = text; run(text); };
+  rec.onerror = () => { $('out').textContent = 'Did not catch that. Check mic permission, or type it.'; };
+  rec.onend = () => { $('mic').textContent = '🎤 Tap and talk'; };
+  $('mic').onclick = () => {
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    try { rec.start(); $('mic').textContent = 'Listening...'; } catch (e) {}
+  };
+}
+</script>
+</body>
+</html>
